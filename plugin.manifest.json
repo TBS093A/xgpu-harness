@@ -1,0 +1,169 @@
+{
+  "schema_version": "1",
+  "id": "xgpu-harness",
+  "name": "XGPU Harness Plugin",
+  "version": "1.0.0",
+  "kind": "integration",
+  "core_api_range": ">=2.0.0,<3.0.0",
+  "tool_namespace": "harness",
+  "requires": [
+    {
+      "plugin_id": "xgpu-infra",
+      "version_range": ">=1.0.0,<2.0.0",
+      "required_capabilities": ["infra.inventory.read"],
+      "inherit_permissions": false
+    }
+  ],
+  "scopes": [
+    "harness:read",
+    "harness:deploy",
+    "harness:policy",
+    "harness:stop"
+  ],
+  "capabilities": [
+    {
+      "name": "harness.engines.catalog",
+      "version": "1.0.0",
+      "description": "Inspect registered EngineDescriptors, capabilities, and admission provenance.",
+      "required_scopes": ["harness:read"]
+    },
+    {
+      "name": "harness.bot.deploy",
+      "version": "1.0.0",
+      "description": "Deploy or switch runtime engine for a versioned BotRevision on an authorized target.",
+      "required_scopes": ["harness:deploy"]
+    }
+  ],
+  "operations": [
+    {
+      "name": "harness.list_engines",
+      "summary": "List registered runtime harness engines and their supported capabilities",
+      "mode": "sync",
+      "mutating": false,
+      "idempotent": true,
+      "required_scopes": ["harness:read"],
+      "input_schema": {"type": "object", "properties": {}}
+    },
+    {
+      "name": "harness.inspect_engine",
+      "summary": "Inspect a single EngineDescriptor, config schema, capabilities, and admission ref",
+      "mode": "sync",
+      "mutating": false,
+      "idempotent": true,
+      "required_scopes": ["harness:read"],
+      "input_schema": {
+        "type": "object",
+        "required": ["engine_id"],
+        "properties": {"engine_id": {"type": "string"}}
+      }
+    },
+    {
+      "name": "harness.list_bots",
+      "summary": "List versioned bot definitions for a project",
+      "mode": "sync",
+      "mutating": false,
+      "idempotent": true,
+      "required_scopes": ["harness:read"],
+      "input_schema": {
+        "type": "object",
+        "properties": {"project_id": {"type": "integer"}}
+      }
+    },
+    {
+      "name": "harness.plan_deployment",
+      "summary": "Validate target, engine capabilities, and SEC08 admission before deploying or switching engines",
+      "mode": "sync",
+      "mutating": false,
+      "idempotent": true,
+      "required_scopes": ["harness:deploy"],
+      "input_schema": {
+        "type": "object",
+        "required": ["bot_id", "engine_id", "target_site", "project_id"],
+        "properties": {
+          "bot_id": {"type": "string"},
+          "engine_id": {"type": "string"},
+          "target_site": {"type": "string"},
+          "target_kind": {"type": "string"},
+          "project_id": {"type": "integer"}
+        }
+      }
+    },
+    {
+      "name": "harness.deploy_bot",
+      "summary": "Deploy a versioned BotRevision onto an existing target using a verified EngineDescriptor",
+      "mode": "sync",
+      "mutating": true,
+      "admission_required": true,
+      "idempotent": true,
+      "required_scopes": ["harness:deploy"],
+      "input_schema": {
+        "type": "object",
+        "required": ["bot_id", "engine_id", "target_site", "project_id"],
+        "properties": {
+          "bot_id": {"type": "string"},
+          "engine_id": {"type": "string"},
+          "target_site": {"type": "string"},
+          "target_kind": {"type": "string"},
+          "project_id": {"type": "integer"},
+          "artifact_digest": {"type": "string"}
+        }
+      }
+    },
+    {
+      "name": "harness.inspect_session",
+      "summary": "Inspect bot session state, engine provenance, and governance decisions",
+      "mode": "sync",
+      "mutating": false,
+      "idempotent": true,
+      "required_scopes": ["harness:read"],
+      "input_schema": {
+        "type": "object",
+        "required": ["session_id"],
+        "properties": {"session_id": {"type": "string"}}
+      }
+    },
+    {
+      "name": "harness.update_policy",
+      "summary": "Update runtime AI-governance policy (allowlisted tools/models, budgets, approvals)",
+      "mode": "sync",
+      "mutating": true,
+      "idempotent": true,
+      "required_scopes": ["harness:policy"],
+      "input_schema": {
+        "type": "object",
+        "required": ["bot_id", "project_id"],
+        "properties": {
+          "bot_id": {"type": "string"},
+          "project_id": {"type": "integer"},
+          "allowed_models": {"type": "array"},
+          "allowed_tools": {"type": "array"},
+          "max_cost_usd": {"type": "number"}
+        }
+      }
+    },
+    {
+      "name": "harness.stop_bot",
+      "summary": "Stop a running bot deployment cleanly without orphan runtime executors",
+      "mode": "sync",
+      "mutating": true,
+      "idempotent": true,
+      "required_scopes": ["harness:stop"],
+      "input_schema": {
+        "type": "object",
+        "required": ["deployment_id", "project_id"],
+        "properties": {
+          "deployment_id": {"type": "string"},
+          "project_id": {"type": "integer"}
+        }
+      }
+    }
+  ],
+  "data_ownership": [
+    {
+      "resource": "bot_definitions",
+      "owner": "plugin_db",
+      "sync_via": "internal",
+      "notes": "xgpu-harness owns BotDefinition, BotRevision, BotDeployment, and BotSession state (ADR A05)."
+    }
+  ]
+}
