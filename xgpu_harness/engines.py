@@ -191,6 +191,126 @@ class MinimalWorkerRuntimeAdapter(_BaseDeterministicAdapter):
         )
 
 
+class SubprocessRuntimeEngineAdapter:
+    """Real OS out-of-process runtime adapter implementing RuntimeEnginePort via subprocess.Popen."""
+
+    def __init__(self, *, engine_id: str = "subprocess-worker-v1") -> None:
+        self._desc = EngineDescriptor(
+            engine_id=engine_id,
+            adapter_id="adapter-subprocess-worker",
+            adapter_revision="1.0.0",
+            name="Local Subprocess Worker Runtime",
+            supported_targets=("vm", "bare-metal", "kubernetes"),
+            required_scopes=("harness:deploy",),
+            capabilities=frozenset(
+                {
+                    RuntimeCapability.START,
+                    RuntimeCapability.STOP,
+                    RuntimeCapability.STATUS,
+                    RuntimeCapability.HEALTH,
+                    RuntimeCapability.EVENTS,
+                }
+            ),
+            config_schema={
+                "type": "object",
+                "properties": {
+                    "command": {"type": "array", "items": {"type": "string"}},
+                    "env": {"type": "object"},
+                },
+            },
+            approved_artifact_ref=ApprovedArtifactRef(
+                repo_url="https://github.com/TBS093A/xgpu-plugin-harness",
+                commit_sha="3" * 40,
+                artifact_digest="sha256:" + "3" * 64,
+                adapter_version="1.0.0",
+            ),
+        )
+        self._procs: dict[str, Any] = {}
+        self._meta: dict[str, dict[str, Any]] = {}
+        self._events: dict[str, list[dict[str, Any]]] = {}
+
+    def descriptor(self) -> EngineDescriptor:
+        return self._desc
+
+    def start(self, *, deployment_id: str, config: dict[str, Any]) -> dict[str, Any]:
+        import subprocess
+        import sys
+
+        command = config.get("command") or [sys.executable, "-c", "import time; time.sleep(300)"]
+        if not isinstance(command, list) or not command or not all(isinstance(a, str) for a in command):
+            raise ValueError("subprocess runtime requires non-empty string list 'command'")
+        proc = subprocess.Popen(  # noqa: S603
+            command,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        started_at = datetime.now(UTC).isoformat()
+        rec = {
+            "deployment_id": deployment_id,
+            "engine_id": self._desc.engine_id,
+            "adapter_revision": self._desc.adapter_revision,
+            "state": "RUNNING",
+            "pid": proc.pid,
+            "command": list(command),
+            "started_at": started_at,
+        }
+        self._procs[deployment_id] = proc
+        self._meta[deployment_id] = rec
+        self._events.setdefault(deployment_id, []).append(
+            {"type": "engine.subprocess.started", "pid": proc.pid, "at": started_at}
+        )
+        return dict(rec)
+
+    def stop(self, *, deployment_id: str) -> dict[str, Any]:
+        proc = self._procs.get(deployment_id)
+        rec = self._meta.get(deployment_id)
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+            try:
+                proc.wait(timeout=3)
+            except Exception:
+                proc.kill()
+                proc.wait(timeout=2)
+        if rec is None:
+            return {"deployment_id": deployment_id, "state": "STOPPED"}
+        rec["state"] = "STOPPED"
+        rec["returncode"] = proc.returncode if proc is not None else None
+        self._events.setdefault(deployment_id, []).append(
+            {"type": "engine.subprocess.stopped", "returncode": rec["returncode"], "at": datetime.now(UTC).isoformat()}
+        )
+        return dict(rec)
+
+    def status(self, *, deployment_id: str) -> dict[str, Any]:
+        rec = self._meta.get(deployment_id)
+        if rec is None:
+            raise KeyError(f"Deployment {deployment_id!r} not found on engine {self._desc.engine_id!r}")
+        proc = self._procs.get(deployment_id)
+        if proc is not None:
+            rc = proc.poll()
+            if rc is not None:
+                rec["state"] = "STOPPED"
+                rec["returncode"] = rc
+        return dict(rec)
+
+    def health(self) -> dict[str, Any]:
+        running = sum(1 for p in self._procs.values() if p.poll() is None)
+        return {
+            "healthy": True,
+            "engine_id": self._desc.engine_id,
+            "adapter_revision": self._desc.adapter_revision,
+            "active_subprocesses": running,
+        }
+
+    def events(self, *, deployment_id: str) -> list[dict[str, Any]]:
+        return list(self._events.get(deployment_id, []))
+
+    def pause(self, *, deployment_id: str) -> dict[str, Any]:
+        raise UnsupportedCapabilityError(f"Engine {self._desc.engine_id!r} does not support capability 'pause'")
+
+    def export_session(self, *, session_id: str) -> dict[str, Any]:
+        raise UnsupportedCapabilityError(f"Engine {self._desc.engine_id!r} does not support capability 'export'")
+
+
 class EngineCatalog:
     """Trusted XGPU registry of swappable runtime engines & capability validation (HAR07, HAR09)."""
 
