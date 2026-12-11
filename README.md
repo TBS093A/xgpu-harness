@@ -1,4 +1,4 @@
-# xgpu-harness
+# xgpu-plugin-harness
 
 Out-of-process **XGPU Harness** integration plugin implementing Stage **H0** (`HAR01`, `HAR07`) and Stage **E7** (`HAR02`, `HAR03`, `HAR04`, `HAR06`, `HAR08`, `HAR09`, `HAR10`).
 
