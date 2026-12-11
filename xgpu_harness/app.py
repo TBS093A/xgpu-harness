@@ -6,14 +6,21 @@ import json
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 
+from xgpu_harness.delegation import (
+    DelegationAuthError,
+    extract_bearer_token,
+    resolve_delegation_secret,
+    verify_delegation_token,
+)
 from xgpu_harness.engines import (
     EngineCatalog,
     FakeRuntimeEngineAdapter,
     MinimalWorkerRuntimeAdapter,
     OpenClawRuntimeAdapter,
+    SubprocessRuntimeEngineAdapter,
 )
 from xgpu_harness.governance import GovernanceDeniedError
 from xgpu_harness.ports import (
@@ -38,20 +45,52 @@ def build_default_service() -> HarnessService:
     catalog = EngineCatalog()
     openclaw = OpenClawRuntimeAdapter()
     minimal = MinimalWorkerRuntimeAdapter()
+    subprocess_adapter = SubprocessRuntimeEngineAdapter()
     fake = FakeRuntimeEngineAdapter()
-    for adapter in (openclaw, minimal, fake):
+    for adapter in (openclaw, minimal, subprocess_adapter, fake):
         catalog.register(adapter)
     infra = InMemoryInfraProvider()
     admission = InMemoryAdmissionVerifier()
     return HarnessService(catalog=catalog, infra=infra, admission=admission)
 
 
-def create_app(service: HarnessService | None = None) -> FastAPI:
+def create_app(
+    service: HarnessService | None = None,
+    *,
+    delegation_secret: str | None = None,
+) -> FastAPI:
     svc = service or build_default_service()
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    op_scopes = {
+        op["name"]: tuple(op.get("required_scopes") or ())
+        for op in manifest.get("operations", [])
+    }
 
     app = FastAPI(title="xgpu-harness", version=manifest["version"])
     app.state.harness_service = svc
+
+    def _enforce_delegation(
+        authorization: str | None,
+        *,
+        required_scopes: tuple[str, ...],
+        project_id: int | None = None,
+    ) -> None:
+        secret = resolve_delegation_secret(delegation_secret)
+        if secret is None:
+            return
+        token = extract_bearer_token(authorization)
+        if not token:
+            raise HTTPException(status_code=401, detail="Missing Bearer delegation token")
+        try:
+            verify_delegation_token(
+                token,
+                secret=secret,
+                expected_audience=manifest["id"],
+                expected_project_id=project_id,
+                required_scopes=required_scopes,
+            )
+        except DelegationAuthError as exc:
+            raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -67,9 +106,14 @@ def create_app(service: HarnessService | None = None) -> FastAPI:
         return manifest
 
     @app.post("/operations/execute")
-    def execute_operation(req: OperationExecuteIn) -> dict[str, Any]:
+    def execute_operation(
+        req: OperationExecuteIn,
+        authorization: str | None = Header(default=None),
+    ) -> dict[str, Any]:
         op = req.operation_name
         inp = req.input or {}
+        pid = int(inp["project_id"]) if inp.get("project_id") is not None else None
+        _enforce_delegation(authorization, required_scopes=op_scopes.get(op, ()), project_id=pid)
         try:
             if op == "harness.list_engines":
                 return {
