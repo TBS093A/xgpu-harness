@@ -12,6 +12,8 @@ from pydantic import BaseModel, Field
 from xgpu_harness.delegation import (
     DelegationAuthError,
     extract_bearer_token,
+    is_delegation_secret_required,
+    require_delegation_secret_on_startup,
     resolve_delegation_secret,
     verify_delegation_token,
 )
@@ -59,6 +61,7 @@ def create_app(
     *,
     delegation_secret: str | None = None,
 ) -> FastAPI:
+    require_delegation_secret_on_startup(delegation_secret)
     svc = service or build_default_service()
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     op_scopes = {
@@ -77,6 +80,8 @@ def create_app(
     ) -> None:
         secret = resolve_delegation_secret(delegation_secret)
         if secret is None:
+            if is_delegation_secret_required():
+                raise HTTPException(status_code=503, detail="Delegation secret is required in production")
             return
         token = extract_bearer_token(authorization)
         if not token:
