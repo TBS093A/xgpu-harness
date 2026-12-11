@@ -2,9 +2,9 @@
   "schema_version": "1",
   "id": "xgpu-harness",
   "name": "XGPU Harness Plugin",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "kind": "integration",
-  "core_api_range": ">=2.0.0,<3.0.0",
+  "core_api_range": ">=2.1.0,<3.0.0",
   "tool_namespace": "harness",
   "requires": [
     {
@@ -158,6 +158,104 @@
       }
     }
   ],
+  "ui": {
+    "accent": "#1e5aa8",
+    "icon": "fa-robot",
+    "sections": [
+      {
+        "label": "Harness bots",
+        "pages": [
+          {
+            "id": "bots",
+            "label": "Bots",
+            "icon": "fa-robot",
+            "lead": "Agent bots of a project: their model, engine and target site. Plan a deployment before you run it.",
+            "layout": [
+              {
+                "type": "grid",
+                "props": {"columns": 2},
+                "children": [
+                  {"type": "stat", "props": {"operation": "harness.list_bots", "input": {"project_id": "{{project_id}}"}, "path": "items.length", "label": "Bots", "hint": "in this project"}},
+                  {"type": "stat", "props": {"operation": "harness.list_engines", "path": "engines.length", "label": "Engines", "hint": "approved adapters"}}
+                ]
+              },
+              {
+                "type": "operation_table",
+                "props": {
+                  "title": "Bots",
+                  "operation": "harness.list_bots",
+                  "input": {"project_id": "{{project_id}}"},
+                  "items": "items",
+                  "row_key": "bot_id",
+                  "columns": [
+                    {"key": "name"},
+                    {"key": "provider", "format": "badge"},
+                    {"key": "model", "format": "code"},
+                    {"key": "engine_id", "label": "Engine", "format": "code"},
+                    {"key": "target_site", "label": "Site"},
+                    {"key": "revision", "format": "number"}
+                  ],
+                  "actions": [
+                    {"operation": "harness.stop_bot", "label": "Stop deployment", "icon": "fa-stop", "form": true}
+                  ],
+                  "row_actions": [
+                    {
+                      "operation": "harness.plan_deployment",
+                      "label": "Plan",
+                      "form": true,
+                      "input": {"bot_id": "{{row.bot_id}}", "engine_id": "{{row.engine_id}}", "target_site": "{{row.target_site}}", "project_id": "{{project_id}}"}
+                    },
+                    {
+                      "operation": "harness.deploy_bot",
+                      "label": "Deploy",
+                      "form": true,
+                      "input": {"bot_id": "{{row.bot_id}}", "engine_id": "{{row.engine_id}}", "target_site": "{{row.target_site}}", "project_id": "{{project_id}}"}
+                    },
+                    {
+                      "operation": "harness.update_policy",
+                      "label": "Policy",
+                      "form": true,
+                      "input": {"bot_id": "{{row.bot_id}}", "project_id": "{{project_id}}"}
+                    }
+                  ],
+                  "empty": "No bots in this project yet."
+                }
+              },
+              {"type": "operation_history", "props": {"title": "Recent bot operations", "operations": ["harness.deploy_bot", "harness.update_policy", "harness.stop_bot"]}}
+            ]
+          },
+          {
+            "id": "engines",
+            "label": "Engines",
+            "icon": "fa-gears",
+            "lead": "Engine adapters a bot can run on, with the targets and capabilities each supports.",
+            "layout": [
+              {
+                "type": "operation_table",
+                "props": {
+                  "operation": "harness.list_engines",
+                  "items": "engines",
+                  "row_key": "engine_id",
+                  "columns": [
+                    {"key": "name"},
+                    {"key": "engine_id", "label": "Engine", "format": "code"},
+                    {"key": "adapter_revision", "label": "Revision"},
+                    {"key": "supported_targets", "label": "Targets", "format": "list"},
+                    {"key": "capabilities", "format": "list"}
+                  ],
+                  "row_actions": [
+                    {"operation": "harness.inspect_engine", "label": "Inspect", "input": {"engine_id": "{{row.engine_id}}"}}
+                  ],
+                  "empty": "No engines approved yet."
+                }
+              },
+              {"type": "operation_form", "props": {"operation": "harness.inspect_session", "title": "Inspect a bot session", "submit_label": "INSPECT"}}
+            ]
+          }
+        ]
+      }
+    ]
+  },
   "data_ownership": [
     {
       "resource": "bot_definitions",
