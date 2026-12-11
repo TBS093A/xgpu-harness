@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -60,8 +61,10 @@ def create_app(
     service: HarnessService | None = None,
     *,
     delegation_secret: str | None = None,
+    _defer_startup_check: bool = False,
 ) -> FastAPI:
-    require_delegation_secret_on_startup(delegation_secret)
+    if not _defer_startup_check:
+        require_delegation_secret_on_startup(delegation_secret)
     svc = service or build_default_service()
     manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
     op_scopes = {
@@ -69,7 +72,12 @@ def create_app(
         for op in manifest.get("operations", [])
     }
 
-    app = FastAPI(title="xgpu-harness", version=manifest["version"])
+    @asynccontextmanager
+    async def _lifespan(_app: FastAPI):
+        require_delegation_secret_on_startup(delegation_secret)
+        yield
+
+    app = FastAPI(title="xgpu-harness", version=manifest["version"], lifespan=_lifespan)
     app.state.harness_service = svc
 
     def _enforce_delegation(
@@ -215,4 +223,4 @@ def create_app(
     return app
 
 
-app = create_app()
+app = create_app(_defer_startup_check=True)
