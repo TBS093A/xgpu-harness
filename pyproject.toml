@@ -3,7 +3,7 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "xgpu-harness"
+name = "xgpu-plugin-harness"
 version = "1.0.0"
 description = "Out-of-process XGPU Harness plugin: bot definitions, swappable RuntimeEnginePort, AI governance, caching & MCP export"
 requires-python = ">=3.11"
