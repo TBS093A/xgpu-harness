@@ -118,8 +118,14 @@ def test_production_startup_requires_delegation_secret(monkeypatch):
     with pytest.raises(RuntimeError, match="XGPU_DELEGATION_SECRET"):
         create_app()
 
-    # Providing secret allows production startup cleanly
-    monkeypatch.setenv("XGPU_DELEGATION_SECRET", "prod-secret-value")
-    app = create_app()
-    assert app is not None
+    # Deferred default ASGI app still fails closed on ASGI startup (lifespan)
+    deferred = create_app(_defer_startup_check=True)
+    with pytest.raises(RuntimeError, match="XGPU_DELEGATION_SECRET"), TestClient(deferred):
+        pass
+
+    # Programmatic secret injection works cleanly even when env var is unset
+    injected = create_app(delegation_secret="programmatic-secret")
+    with TestClient(injected) as c:
+        assert c.get("/health").status_code == 200
+
 
